@@ -186,6 +186,16 @@ class TrainingTest {
         assertEquals(listOf("Acelera. Sube a zona azul."), white)
     }
 
+    @Test fun coachMiCoachCues() {
+        val c = Coach()
+        val w = Workout("x", "x", listOf(Step(Zone.GREEN, 300, "Base"), Step(Zone.RED, 240, "Serie"), Step(Zone.BLUE, 300, "Suave")))
+        val said = (1..840).associateWith { c.tick(it, w, null, 0.0) }.filterValues { it.isNotEmpty() }
+        assertEquals(listOf("En 10 segundos, zona roja."), said[290])
+        assertEquals(listOf("En 10 segundos, zona azul."), said[530])
+        assertEquals(listOf("Mitad del entrenamiento. Sigue así."), said[420])
+        assertEquals(listOf("Último minuto."), said[780])
+    }
+
     @Test fun coachKmAndFinish() {
         val c = Coach()
         val w = Workout("x", "x", listOf(Step(null, 10, "A")))

@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.speech.tts.TextToSpeech
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -539,6 +540,8 @@ fun SettingsScreen(doAssessment: () -> Unit) {
             }
         }
         Spacer(Modifier.height(12.dp))
+        VoiceSettings()
+        Spacer(Modifier.height(12.dp))
         Box2 {
             Text("Sensores Bluetooth (opcionales)", color = Color.White, fontWeight = FontWeight.SemiBold)
             key(rev) {
@@ -560,6 +563,43 @@ fun SettingsScreen(doAssessment: () -> Unit) {
                 Text("Olvidar sensores")
             }
         }
+    }
+}
+
+@Composable
+fun VoiceSettings() {
+    val ctx = LocalContext.current
+    var ready by remember { mutableStateOf(false) }
+    val tts = remember { arrayOfNulls<TextToSpeech>(1) }
+    DisposableEffect(Unit) {
+        tts[0] = TextToSpeech(ctx) { ready = it == TextToSpeech.SUCCESS }
+        onDispose { tts[0]?.shutdown() }
+    }
+    var selected by remember { mutableStateOf(Prefs.voiceName(ctx)) }
+    var rate by remember { mutableFloatStateOf(Prefs.voiceRate(ctx)) }
+    var pitch by remember { mutableFloatStateOf(Prefs.voicePitch(ctx)) }
+    val voices = remember(ready) { tts[0]?.takeIf { ready }?.let { spanishVoices(it) } ?: emptyList() }
+    fun test() = tts[0]?.let {
+        applyVoice(it, ctx)
+        it.speak("Acelera a zona verde. 5 minutos. Bien, estás en zona verde.", TextToSpeech.QUEUE_FLUSH, null, "prueba")
+    }
+    Box2 {
+        Text("Voz del coach", color = Color.White, fontWeight = FontWeight.SemiBold)
+        if (!ready) Text("Cargando voces…", color = Dim, fontSize = 13.sp)
+        voices.forEachIndexed { i, v ->
+            Row(Modifier.fillMaxWidth().clickable {
+                selected = v.name; Prefs.set(ctx) { putString("voiceName", v.name) }; test()
+            }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                RadioButton(selected == v.name, { selected = v.name; Prefs.set(ctx) { putString("voiceName", v.name) }; test() })
+                Text(voiceLabel(v, i), color = Color.White)
+            }
+        }
+        Text("Velocidad", color = Dim, fontSize = 13.sp)
+        Slider(rate, { rate = it; Prefs.set(ctx) { putFloat("voiceRate", it) } }, valueRange = 0.7f..1.4f, onValueChangeFinished = { test() })
+        Text("Tono", color = Dim, fontSize = 13.sp)
+        Slider(pitch, { pitch = it; Prefs.set(ctx) { putFloat("voicePitch", it) } }, valueRange = 0.8f..1.4f, onValueChangeFinished = { test() })
+        Button({ test() }) { Text("Probar voz") }
+        Text("¿Pocas voces? Instala más en Ajustes de Android → Texto a voz → Google → Instalar datos de voz.", color = Dim, fontSize = 13.sp)
     }
 }
 

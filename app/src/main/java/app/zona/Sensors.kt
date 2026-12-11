@@ -38,6 +38,9 @@ object Prefs {
     fun kmAlerts(c: Context) = p(c).getBoolean("km", true)
     fun device(c: Context, k: Kind) = p(c).getString("dev_$k", null)
     fun deviceName(c: Context, k: Kind) = p(c).getString("devname_$k", null)
+    fun voiceName(c: Context) = p(c).getString("voiceName", null)
+    fun voiceRate(c: Context) = p(c).getFloat("voiceRate", 1.0f)
+    fun voicePitch(c: Context) = p(c).getFloat("voicePitch", 1.05f)
     fun planDone(c: Context): Set<String> = p(c).getStringSet("plan", emptySet())!!
     fun goal(c: Context) = Goal.decode(p(c).getString("goal", null))
     /** "auto" (pulso si hay banda, si no ritmo), "hr" o "pace". */

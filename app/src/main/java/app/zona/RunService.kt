@@ -202,7 +202,7 @@ class RunService : Service(), LocationListener, TextToSpeech.OnInitListener, Sen
     override fun onInit(status: Int) {
         val t = tts ?: return
         if (status != TextToSpeech.SUCCESS) return
-        t.language = Locale.forLanguageTag("es-ES").takeIf { t.isLanguageAvailable(it) >= 0 } ?: Locale("es")
+        applyVoice(t, this)
         t.setAudioAttributes(attrs)
         t.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(id: String?) {}

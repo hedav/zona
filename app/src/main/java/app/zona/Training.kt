@@ -466,6 +466,9 @@ class Coach(private val graceSec: Int = 15, private val repeatSec: Int = 40) {
     private var kmDone = 0
     private var kmStartT = 0
     private var finished = false
+    private var halfSaid = false
+    private var lastMinSaid = false
+    private var preSaidFor = -1
 
     /** [level] = nivel de zona actual (-1 blanca, 0..3, null sin dato). */
     fun tick(t: Int, w: Workout, level: Int?, distM: Double, hr: Int = 0, kmAlerts: Boolean = true): List<String> {
@@ -492,6 +495,18 @@ class Coach(private val graceSec: Int = 15, private val repeatSec: Int = 40) {
                     out += "Entrenamiento completado. Buen trabajo."
                 }
             }
+        }
+        // avisos como miCoach: 10″ antes de cada cambio de zona, mitad y último minuto
+        if (!w.isFree && cur != null) {
+            val (idx, step, left) = cur
+            val next = w.steps.getOrNull(idx + 1)
+            if (left == 10 && step.seconds >= 60 && next?.zone != null && next.zone != step.zone && preSaidFor != idx) {
+                preSaidFor = idx
+                out += "En 10 segundos, zona ${next.zone.label}."
+            }
+            val total = w.totalSeconds
+            if (!halfSaid && total >= 600 && t == total / 2) { halfSaid = true; out += "Mitad del entrenamiento. Sigue así." }
+            if (!lastMinSaid && total >= 600 && t == total - 60) { lastMinSaid = true; out += "Último minuto." }
         }
         val target = cur?.second?.zone
         if (target != null && level != null) {
