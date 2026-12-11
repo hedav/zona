@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Zona · panel de running</title>
+<meta name="claude:search" content="Panel web de entrenamientos de running: importas las sesiones exportadas por la app móvil Zona y ves el pulso coloreado por zonas, la ruta, el tiempo en cada zona, el volumen semanal y el historial. Fondo oscuro con zonas azul, verde, amarilla y roja, al estilo de un entrenador de carrera por zonas de pulso.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;800&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f4f6f8,#0e1116);--card:light-dark(#fff,#181c23);--ink:light-dark(#11151b,#eef1f5);--dim:light-dark(#5b6472,#8a93a3);--line:light-dark(#dde2e8,#262c36);
+--z0:#2f80ed;--z1:#27ae60;--z2:#e2b33c;--z3:#eb5757}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+.scroll{overflow-x:auto}
+header,main{max-width:1240px;margin:0 auto;padding:16px}
+header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
+.logo{font:800 30px/1 'Barlow Condensed',sans-serif;letter-spacing:.5px;display:flex;gap:8px;align-items:center}
+.logo i{display:inline-flex;gap:3px}.logo i b{width:7px;height:24px;border-radius:2px}
+label.btn,button{font:600 15px Inter,sans-serif;min-height:44px;padding:0 18px;border-radius:10px;border:0;background:var(--z1);color:#fff;cursor:pointer;display:inline-flex;align-items:center}
+button.ghost{background:transparent;color:var(--dim);border:1px solid var(--line)}
+:focus-visible{outline:3px solid var(--z0);outline-offset:2px}
+input[type=file]{position:absolute;opacity:0;width:1px}
+h1{font:800 clamp(32px,5vw,52px)/1.05 'Barlow Condensed',sans-serif;margin:8px 0 4px}
+h2{font:800 26px/1.1 'Barlow Condensed',sans-serif;margin:32px 0 12px}
+.sub{color:var(--dim);margin:0 0 16px}
+.hero{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:16px}
+@media(max-width:820px){.hero{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--card);border-radius:14px;padding:16px;border:1px solid var(--line)}
+#hr{width:100%;height:min(46vh,380px);display:block}
+#route{width:100%;aspect-ratio:1;display:block}
+.figs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:12px}
+.fig b{display:block;font:800 36px/1 'Barlow Condensed',sans-serif}.fig span{color:var(--dim);font-size:13px}
+.zones{display:flex;height:22px;border-radius:6px;overflow:hidden;margin:8px 0}
+.zl{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:14px}
+.zl b{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:6px}
+.week{display:grid;grid-template-columns:7em minmax(0,1fr) 5em;gap:10px;align-items:center;padding:5px 0}
+.week .bar{height:18px;border-radius:5px;background:var(--z1)}
+.week span:last-child{text-align:end;font-variant-numeric:tabular-nums}
+table{width:100%;border-collapse:collapse}th,td{text-align:start;padding:10px 8px;border-bottom:1px solid var(--line)}
+th{color:var(--dim);font-weight:600;font-size:13px}td{font-variant-numeric:tabular-nums}
+tr.s{cursor:pointer}tr.s:hover,tr.on{background:light-dark(#eaf6ef,#1d2a22)}
+.note{font-size:13px;color:var(--dim)}
+#drop.over{outline:3px dashed var(--z1);outline-offset:6px}
+details{margin:32px 0 48px}summary{cursor:pointer;font-weight:600}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}}
+</style><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script></head>
+<body id="drop">
+<header>
+  <div class="logo"><i><b style="background:var(--z0)"></b><b style="background:var(--z1)"></b><b style="background:var(--z2)"></b><b style="background:var(--z3)"></b></i>Zona</div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap">
+    <label class="btn" for="file">Importar sesiones</label><input id="file" type="file" accept=".json,application/json" multiple>
+    <button class="ghost" id="clear" type="button">Borrar datos</button>
+  </div>
+</header>
+<main>
+  <p class="note" id="demo">Datos de ejemplo. En la app: Historial → «Exportar todo» y trae aquí el archivo (o arrástralo a la página).</p>
+  <h1 id="title">Cargando…</h1>
+  <p class="sub" id="when"></p>
+  <section class="hero">
+    <div class="card"><svg id="hr" role="img" aria-label="Pulso durante la sesión, coloreado por zona"></svg></div>
+    <div class="card">
+      <svg id="route" role="img" aria-label="Ruta GPS"></svg>
+      <div class="figs" id="figs"></div>
+    </div>
+  </section>
+  <h2>Tiempo en zonas</h2>
+  <div class="card"><div class="zones" id="zbar"></div><div class="zl" id="zleg"></div></div>
+  <h2>Kilómetros por semana</h2>
+  <div class="card" id="weeks"></div>
+  <h2>Historial</h2>
+  <div class="card"><table class="stack"><thead><tr><th>Fecha</th><th>Entrenamiento</th><th>Km</th><th>Tiempo</th><th>Ritmo</th><th>Pulso</th></tr></thead><tbody id="rows"></tbody></table></div>
+  <details><summary>Cómo funciona</summary>
+    <p>La app Android Zona graba cada carrera (GPS, banda de pulso y podómetro Bluetooth) y la exporta como JSON. Esta página lee esos archivos en tu navegador; no se suben a ningún servidor. Las zonas son % de tu FC máxima: azul &lt;65 %, verde 65–75 %, amarilla 75–85 %, roja &gt;85 %.</p>
+  </details>
+</main>
+<script>
+{
+const Z=['azul','verde','amarilla','roja'],ZC=['var(--z0)','var(--z1)','var(--z2)','var(--z3)'],ZH=[.65,.75,.85,9];
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const zoneOf=(hr,max)=>hr>0?ZH.findIndex(h=>hr/max<h):-1;
+const t2=s=>{const h=s/3600|0,m=s%3600/60|0,x=s%60;return(h?h+':'+String(m).padStart(2,'0'):m)+':'+String(x).padStart(2,'0')};
+const pace=(d,s)=>d>50?t2(Math.round(s/(d/1000))):'–';
+const fmtD=ms=>new Date(ms).toLocaleDateString('es',{weekday:'short',day:'numeric',month:'short'});
+const KEY='zona.sessions';
+
+function demo(){
+  const out=[],now=Date.now(),plan=[['Base 25′ verde',35,140],['Intervalos 6×2′ roja',38,150],['Fondo 50′ verde',60,142],['Tempo 15′ amarilla',30,152],['Recuperación 20′ azul',20,118]];
+  for(let k=0;k<12;k++){
+    const [name,min,base]=plan[k%5],n=min*60,id=now-(k*2.4+.3)*864e5,hr=[],t=[],dist=[],spd=[],track=[];let d=0;
+    for(let i=1;i<=n;i++){
+      const warm=Math.min(1,i/300),wave=name.startsWith('Int')&&i>600&&i<600+6*240?(((i-600)%240)<120?22:0):0;
+      const h=Math.round(95+(base-95)*warm+wave+6*Math.sin(i/90)+(Math.random()*4-2));
+      const v=2.6+warm*.5+wave/40+.15*Math.sin(i/70);d+=v;
+      t.push(i);hr.push(h);spd.push(+v.toFixed(2));dist.push(+d.toFixed(1));
+      if(i%5==0){const a=d/650;track.push([4.65+.004*Math.sin(a)+k*1e-4,-74.06+.006*Math.cos(a)*Math.sin(a*.5+1),i])}
+    }
+    const zs=[0,0,0,0];hr.forEach(h=>{const z=zoneOf(h,186);if(z>=0)zs[z]++});
+    out.push({id:Math.round(id),workout:name,hrMax:186,duration:n,distM:d,avgHr:Math.round(hr.reduce((a,b)=>a+b)/n),maxHr:Math.max(...hr),zoneSec:zs,t,hr,spd,dist,track,demo:true});
+  }
+  return out;
+}
+
+let sessions=[],cur=0;
+try{sessions=JSON.parse(localStorage.getItem(KEY)||'[]')}catch(e){sessions=[]}
+const isDemo=()=>!sessions.length;
+const list=()=>(isDemo()?demo.cache||(demo.cache=demo()):sessions).slice().sort((a,b)=>b.id-a.id);
+
+function save(){try{localStorage.setItem(KEY,JSON.stringify(sessions))}catch(e){$('demo').textContent='No se pudo guardar en este navegador: los datos se perderán al recargar.'}}
+
+function add(arr){
+  for(const s of[].concat(arr)){
+    if(!s||typeof s.id!=='number'||!Array.isArray(s.hr))continue;
+    const i=sessions.findIndex(x=>x.id===s.id);i>=0?sessions[i]=s:sessions.push(s);
+  }
+  save();cur=0;render();
+}
+
+function drawHr(s){
+  const svg=$('hr'),W=svg.clientWidth,H=svg.clientHeight,p=28;
+  const pts=s.hr.map((h,i)=>[i,h]).filter(x=>x[1]>0);
+  if(pts.length<2){svg.innerHTML=`<text x="${W/2}" y="${H/2}" text-anchor="middle" fill="currentColor">Sin datos de pulso</text>`;return}
+  const lo=Math.min(...pts.map(x=>x[1]))-8,hi=Math.max(...pts.map(x=>x[1]))+8,n=s.hr.length;
+  const X=i=>p+(W-2*p)*i/n,Y=h=>p/2+(H-p*1.5)*(1-(h-lo)/(hi-lo));
+  let bands='';[0,1,2,3].forEach(z=>{const a=z?ZH[z-1]*s.hrMax:lo,b=Math.min(ZH[z]*s.hrMax,hi);if(b>lo&&a<hi)bands+=`<rect x="${p}" width="${W-2*p}" y="${Y(Math.min(b,hi))}" height="${Y(Math.max(a,lo))-Y(Math.min(b,hi))}" fill="${ZC[z]}" opacity=".09"/><text x="${W-p+4}" y="${Y(Math.max(a,lo))-4}" font-size="11" fill="${ZC[z]}">${Z[z]}</text>`});
+  let path='',step=Math.max(1,Math.floor(pts.length/900)),prevZ=-2,seg='';
+  for(let k=0;k<pts.length;k+=step){const [i,h]=pts[k],z=zoneOf(h,s.hrMax),xy=`${X(i).toFixed(1)},${Y(h).toFixed(1)}`;
+    if(z!==prevZ){if(seg)path+=`<polyline points="${seg} ${xy}" fill="none" stroke="${ZC[prevZ]}" stroke-width="2.5" stroke-linejoin="round"/>`;seg=xy;prevZ=z}else seg+=' '+xy}
+  path+=`<polyline points="${seg}" fill="none" stroke="${ZC[prevZ]}" stroke-width="2.5"/>`;
+  const ticks=[0,.25,.5,.75,1].map(f=>`<text x="${X(n*f)}" y="${H-4}" font-size="12" text-anchor="middle" fill="currentColor" opacity=".6">${t2(Math.round(s.duration*f))}</text>`).join('');
+  const ylab=[lo+8,hi-8].map(h=>`<text x="2" y="${Y(h)+4}" font-size="12" fill="currentColor" opacity=".6">${Math.round(h)}</text>`).join('');
+  svg.innerHTML=bands+path+ticks+ylab;
+}
+
+function drawRoute(s){
+  const svg=$('route'),W=svg.clientWidth,tr=s.track||[];
+  if(tr.length<2){svg.innerHTML=`<text x="${W/2}" y="${W/2}" text-anchor="middle" fill="currentColor" opacity=".6">Sin ruta GPS (cinta o podómetro)</text>`;return}
+  const la=tr.map(x=>x[0]),lo=tr.map(x=>x[1]),k=Math.cos(la[0]*Math.PI/180);
+  const x0=Math.min(...lo),x1=Math.max(...lo),y0=Math.min(...la),y1=Math.max(...la),sc=(W-30)/Math.max((x1-x0)*k,y1-y0,1e-6);
+  const P=([a,b])=>`${(15+(b-x0)*k*sc).toFixed(1)},${(15+(y1-a)*sc).toFixed(1)}`;
+  const hrAt=t=>s.hr[t-1]||0;
+  let out='';for(let i=1;i<tr.length;i++){const z=zoneOf(hrAt(tr[i][2]),s.hrMax);out+=`<line x1="${P(tr[i-1]).split(',')[0]}" y1="${P(tr[i-1]).split(',')[1]}" x2="${P(tr[i]).split(',')[0]}" y2="${P(tr[i]).split(',')[1]}" stroke="${z>=0?ZC[z]:'currentColor'}" stroke-width="4" stroke-linecap="round"/>`}
+  const [sx,sy]=P(tr[0]).split(',');
+  svg.innerHTML=out+`<circle cx="${sx}" cy="${sy}" r="6" fill="var(--card)" stroke="currentColor" stroke-width="2"/>`;
+}
+
+function render(){
+  const L=list(),s=L[cur];
+  $('demo').style.display=isDemo()?'':'none';
+  if(!s){$('title').textContent='Sin sesiones';return}
+  const zs=s.zoneSec||[0,0,0,0],zt=zs.reduce((a,b)=>a+b,0)||1,top=zs.indexOf(Math.max(...zs));
+  $('title').textContent=`${(s.distM/1000).toFixed(2)} km en ${t2(s.duration)}`+(zs[top]?` · ${Math.round(zs[top]/zt*100)} % en ${Z[top]}`:'');
+  $('when').textContent=`${s.workout} · ${new Date(s.id).toLocaleString('es',{weekday:'long',day:'numeric',month:'long',hour:'2-digit',minute:'2-digit'})}`;
+  $('figs').innerHTML=[['Ritmo /km',pace(s.distM,s.duration)],['Pulso medio',s.avgHr||'–'],['Pulso máx',s.maxHr||'–'],['FC máx usada',s.hrMax]]
+    .map(([l,v])=>`<div class="fig"><b>${esc(v)}</b><span>${l}</span></div>`).join('');
+  $('zbar').innerHTML=zs.map((v,z)=>v?`<div style="flex:${v};background:${ZC[z]}" title="${Z[z]}"></div>`:'').join('');
+  $('zleg').innerHTML=zs.map((v,z)=>`<span><b style="background:${ZC[z]}"></b>${Z[z]} ${t2(v)} (${Math.round(v/zt*100)} %)</span>`).join('');
+  // semanas (lunes) últimas 8
+  const wk=ms=>{const d=new Date(ms);d.setHours(0,0,0,0);d.setDate(d.getDate()-(d.getDay()+6)%7);return d.getTime()};
+  const now=wk(Date.now()),W=[...Array(8)].map((_,i)=>now-(7-i)*7*864e5).map(w=>[w,L.filter(x=>wk(x.id)===w).reduce((a,x)=>a+x.distM/1000,0)]);
+  const mx=Math.max(...W.map(x=>x[1]),1);
+  $('weeks').innerHTML=W.map(([w,km])=>`<div class="week"><span>${fmtD(w)}</span><div class="bar" style="width:${km/mx*100}%"></div><span>${km.toFixed(1)} km</span></div>`).join('');
+  $('rows').innerHTML=L.map((x,i)=>`<tr class="s${i===cur?' on':''}" data-i="${i}" tabindex="0"><td>${esc(fmtD(x.id))}</td><td>${esc(x.workout)}</td><td>${(x.distM/1000).toFixed(2)}</td><td>${t2(x.duration)}</td><td>${pace(x.distM,x.duration)}</td><td>${esc(x.avgHr||'–')}</td></tr>`).join('');
+  drawHr(s);drawRoute(s);
+}
+
+$('rows').addEventListener('click',e=>{const r=e.target.closest('tr');if(r){cur=+r.dataset.i;render();scrollTo({top:0,behavior:'smooth'})}});
+$('rows').addEventListener('keydown',e=>{if(e.key==='Enter')e.target.closest('tr')?.click()});
+const readFiles=files=>Promise.all([...files].map(f=>f.text().then(t=>{try{return JSON.parse(t)}catch(e){return[]}}))).then(a=>add(a.flat()));
+$('file').addEventListener('change',e=>readFiles(e.target.files));
+const drop=$('drop');
+drop.addEventListener('dragover',e=>{e.preventDefault();drop.classList.add('over')});
+drop.addEventListener('dragleave',()=>drop.classList.remove('over'));
+drop.addEventListener('drop',e=>{e.preventDefault();drop.classList.remove('over');readFiles(e.dataTransfer.files)});
+$('clear').addEventListener('click',()=>{sessions=[];save();cur=0;render()});
+const ro=new ResizeObserver(()=>{const s=list()[cur];if(s){drawHr(s);drawRoute(s)}});ro.observe($('hr'));
+render();
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,6 @@
+<resources>
+    <style name="Theme.Zona" parent="android:Theme.Material.NoActionBar">
+        <item name="android:statusBarColor">#FF0E1116</item>
+        <item name="android:windowBackground">#FF0E1116</item>
+    </style>
+</resources>
