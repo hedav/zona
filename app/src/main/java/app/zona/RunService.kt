@@ -41,6 +41,8 @@ data class Live(
 object Run {
     val live = MutableStateFlow<Live?>(null)
     val lastSaved = MutableStateFlow<Long?>(null)
+    /** Sesión recién guardada cuyo resumen falta mostrar. */
+    val pendingSummary = MutableStateFlow<Long?>(null)
 }
 
 /** Servicio en primer plano: corre con la pantalla apagada, junta GPS + sensores, graba y habla. */
@@ -67,6 +69,8 @@ class RunService : Service(), LocationListener, TextToSpeech.OnInitListener, Sen
     private var paceZones: ZoneSet? = null
     private var mode = "auto"
     private val recentSpeed = ArrayDeque<Double>()
+    private var inZone = 0
+    private var targetSec = 0
     private val steps = ArrayDeque<Long>()
     private var startMs = 0L
     private var lastFix: Location? = null
@@ -98,7 +102,7 @@ class RunService : Service(), LocationListener, TextToSpeech.OnInitListener, Sen
         audio = getSystemService(AUDIO_SERVICE) as AudioManager
         if (Prefs.voice(this)) tts = TextToSpeech(this, this)
         hrZones = Prefs.hrZones(this); paceZones = Prefs.paceZones(this); mode = Prefs.mode(this)
-        recentSpeed.clear(); steps.clear()
+        recentSpeed.clear(); steps.clear(); inZone = 0; targetSec = 0
         (getSystemService(SENSOR_SERVICE) as SensorManager).let { sm ->
             sm.getDefaultSensor(Sensor.TYPE_STEP_DETECTOR)?.let { sm.registerListener(this, it, SensorManager.SENSOR_DELAY_FASTEST) }
         }
@@ -137,6 +141,7 @@ class RunService : Service(), LocationListener, TextToSpeech.OnInitListener, Sen
             val e = l.elapsed + 1
             val zs = l.zoneSec.copyOf()
             level?.takeIf { it >= 0 }?.let { zs[it]++ }
+            l.workout.stepAt(e)?.second?.zone?.let { tz -> if (level != null) { targetSec++; if (level == tz.ordinal) inZone++ } }
 
             t += e; hr += bpm; spd += speed; cad += cadence; dist += d
             lastFix?.takeIf { now - lastFixAt < 1500 }?.let { track += Triple(it.latitude, it.longitude, e) }
@@ -185,9 +190,10 @@ class RunService : Service(), LocationListener, TextToSpeech.OnInitListener, Sen
                 val beats = hr.filter { it > 0 }
                 val s = Session(startMs, l.workout.name, Prefs.hrMax(this), l.elapsed, l.distM,
                     if (beats.isEmpty()) 0 else beats.average().toInt(), beats.maxOrNull() ?: 0,
-                    l.zoneSec, t.toList(), hr.toList(), spd.toList(), cad.toList(), dist.toList(), track.toList())
+                    l.zoneSec, t.toList(), hr.toList(), spd.toList(), cad.toList(), dist.toList(), track.toList(), inZone, targetSec)
                 Storage.save(this, s)
                 Run.lastSaved.value = s.id
+                Run.pendingSummary.value = s.id
                 if (!l.workout.isFree) Prefs.set(this) { putStringSet("plan", Prefs.planDone(this@RunService) + "${l.workout.id}@${s.id}") }
             }
         }

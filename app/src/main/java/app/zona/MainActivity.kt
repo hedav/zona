@@ -80,10 +80,12 @@ fun App() {
     LaunchedEffect(Unit) { ask.launch(perms()) }
 
     if (live != null) { RunningScreen(live!!); return }
+    val pending by Run.pendingSummary.collectAsState()
+    pending?.let { id -> SummaryScreen(id) { Run.pendingSummary.value = null }; return }
 
     Scaffold(containerColor = Bg, bottomBar = {
         NavigationBar(containerColor = Card) {
-            listOf("Hoy", "Plan", "Historial", "Ajustes").forEachIndexed { i, s ->
+            listOf("Hoy", "Plan", "Historial", "Logros", "Ajustes").forEachIndexed { i, s ->
                 NavigationBarItem(selected = tab == i, onClick = { tab = i }, icon = {}, label = { Text(s) })
             }
         }
@@ -93,6 +95,7 @@ fun App() {
                 0 -> StartScreen(selected, { selected = it }, { tab = 1 }) { id -> ask.launch(perms()); RunService.send(ctx, RunService.START, id) }
                 1 -> PlanScreen { selected = it; tab = 0 }
                 2 -> HistoryScreen()
+                3 -> AchievementsScreen()
                 else -> SettingsScreen { selected = ASSESSMENT; tab = 0 }
             }
         }
@@ -116,42 +119,172 @@ fun nextPlanned(ctx: Context): Planned? {
     return todo.firstOrNull { it.date >= LocalDate.now() } ?: todo.firstOrNull()
 }
 
+/** Minutos que pide el plan esta semana (si hay plan activo). */
+fun planMinutesThisWeek(g: Goal?): Int? {
+    g ?: return null
+    if (g.type == GoalType.START) return null
+    val w = ((LocalDate.now().toEpochDay() - g.firstMonday.toEpochDay()) / 7).toInt()
+    return Plans.weeklyMinutes(g).getOrNull(w)
+}
+
+@Composable
+fun ProgressBar(f: Float, color: Color, h: Int = 10) =
+    Box(Modifier.fillMaxWidth().height(h.dp).clip(RoundedCornerShape(h.dp)).background(Color(0xFF262C36))) {
+        Box(Modifier.fillMaxWidth(f.coerceIn(0f, 1f)).fillMaxHeight().clip(RoundedCornerShape(h.dp)).background(color))
+    }
+
 @Composable
 fun StartScreen(selected: String, onSelect: (String) -> Unit, toPlan: () -> Unit, onStart: (String) -> Unit) {
     val ctx = LocalContext.current
     val sd by Sensors.data.collectAsState()
-    val next = remember { nextPlanned(ctx) }
+    val saved by Run.lastSaved.collectAsState()
+    val all = remember(saved) { Storage.all(ctx) }
+    val next = remember(saved) { nextPlanned(ctx) }
     val goal = remember { Prefs.goal(ctx) }
+    val today = LocalDate.now()
+    val lvl = remember(all) { Game.levelInfo(all) }
+    val streak = remember(all) { Game.streakWeeks(all, today) }
+    val planMin = remember(goal) { planMinutesThisWeek(goal) }
+    val target = remember(all) { Game.weeklyTarget(all, today, planMin) }
+    val done = remember(all) { Game.weekMinutes(all, Game.monday(today)) }
     val id = selected.ifEmpty { next?.workout?.id ?: "libre" }
     val w = Plans.byId(goal, id) ?: Workouts.free()
-    Column(Modifier.fillMaxSize()) {
-        Title("Hoy")
-        if (next != null) {
-            Box2(Modifier.clickable { onSelect(next.workout.id) }) {
-                Text("Siguiente del plan · ${next.date.format(dayFmt)} · semana ${next.week}", color = Dim, fontSize = 13.sp)
-                Text(next.workout.name, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                WorkoutBar(next.workout)
+    var showOthers by remember { mutableStateOf(false) }
+
+    LazyColumn(Modifier.fillMaxSize()) {
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Hoy", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.weight(1f))
+                Text("🔥 $streak sem", color = if (streak > 0) Zone.YELLOW.color() else Dim, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.width(12.dp))
+                Text("Nivel ${lvl.n}", color = Zone.GREEN.color(), fontWeight = FontWeight.Bold)
             }
-        } else {
-            Box2(Modifier.clickable(onClick = toPlan)) {
-                Text("Sin plan", color = Dim, fontSize = 13.sp)
-                Text("Pon tu objetivo y crea tu plan →", color = Color.White, fontSize = 18.sp)
+            Spacer(Modifier.height(6.dp))
+            ProgressBar(lvl.progress, Zone.GREEN.color(), 6)
+            Text("${lvl.xp - lvl.from} / ${lvl.to - lvl.from} puntos para el nivel ${lvl.n + 1}", color = Dim, fontSize = 12.sp)
+            Spacer(Modifier.height(12.dp))
+            Box2 {
+                Text(if (planMin != null) "Meta de la semana (plan)" else "Reto semanal: supera tu semana anterior", color = Dim, fontSize = 13.sp)
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text("$done′", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+                    Text(" de $target′", color = Dim, fontSize = 16.sp, modifier = Modifier.padding(bottom = 4.dp))
+                    Spacer(Modifier.weight(1f))
+                    if (done >= target) Text("¡Cumplido!", color = Zone.GREEN.color(), fontWeight = FontWeight.Bold)
+                }
+                ProgressBar(done.toFloat() / target, if (done >= target) Zone.GREEN.color() else Zone.BLUE.color())
             }
+            Spacer(Modifier.height(12.dp))
+            // tarjeta principal: lo que toca hoy
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Color(0xFF1B2A21)).padding(16.dp)) {
+                Text(when {
+                    selected.isNotEmpty() && selected != next?.workout?.id -> "Elegido"
+                    next != null -> "Siguiente del plan · ${next.date.format(dayFmt)} · semana ${next.week}"
+                    else -> "Sin plan · carrera libre"
+                }, color = Dim, fontSize = 13.sp)
+                Text(w.name, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                if (!w.isFree) {
+                    Text("${w.totalSeconds / 60} min · ${w.steps.mapNotNull { it.zone }.distinct().joinToString(" · ") { it.label }}", color = Dim, fontSize = 13.sp)
+                    WorkoutBar(w)
+                }
+                Spacer(Modifier.height(12.dp))
+                Button({ onStart(w.id) }, Modifier.fillMaxWidth().height(60.dp), shape = RoundedCornerShape(14.dp)) {
+                    Text("EMPEZAR", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                }
+                if (next == null) TextButton(toPlan) { Text("Pon tu objetivo y crea tu plan →") }
+            }
+            Spacer(Modifier.height(10.dp))
+            Text("❤ ${Prefs.deviceName(ctx, Kind.HR) ?: "Sin banda"} (${sd.hrStatus}) · 👟 ${Prefs.deviceName(ctx, Kind.RSC) ?: "GPS + pasos"}", color = Dim, fontSize = 12.sp)
+            TextButton({ showOthers = !showOthers }) { Text(if (showOthers) "Ocultar otros entrenamientos" else "Otros entrenamientos ▾") }
         }
-        Spacer(Modifier.height(8.dp))
+        if (showOthers) items(Workouts.singles) { x -> WorkoutRow(x, x.id == id) { onSelect(x.id) } }
+    }
+}
+
+@Composable
+fun SummaryScreen(id: Long, onDone: () -> Unit) {
+    val ctx = LocalContext.current
+    val all = remember(id) { Storage.all(ctx) }
+    val s = all.firstOrNull { it.id == id } ?: run { onDone(); return }
+    val sum = remember(id) { Game.summary(all, s) }
+    Column(Modifier.fillMaxSize().background(Bg).verticalScroll(rememberScrollState()).padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text("¡Entrenamiento completado!", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+        Text(s.workout, color = Dim)
+        Spacer(Modifier.height(16.dp))
+        sum.compliance?.let { c ->
+            val col = when { c >= 80 -> Zone.GREEN; c >= 60 -> Zone.YELLOW; else -> Zone.RED }.color()
+            Box(Modifier.size(150.dp), contentAlignment = Alignment.Center) {
+                Canvas(Modifier.fillMaxSize()) {
+                    drawArc(Color(0xFF262C36), -90f, 360f, false, style = androidx.compose.ui.graphics.drawscope.Stroke(26f))
+                    drawArc(col, -90f, 360f * c / 100, false, style = androidx.compose.ui.graphics.drawscope.Stroke(26f, cap = androidx.compose.ui.graphics.StrokeCap.Round))
+                }
+                Text("$c %", color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Black)
+            }
+            Text("del tiempo en la zona pedida", color = Dim)
+            Text(when { c >= 90 -> "¡Perfecto, coach orgulloso!"; c >= 80 -> "Muy bien controlado"; c >= 60 -> "Bien, afina el ritmo"; else -> "Hoy costó: escucha al coach" }, color = col, fontWeight = FontWeight.Bold)
+        } ?: Text("Carrera libre", color = Dim)
+        Spacer(Modifier.height(16.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+            Metric("Km", "%.2f".format(s.distM / 1000)); Metric("Tiempo", fmtTime(s.duration))
+            Metric("Ritmo", if (s.distM > 50) fmtPace(s.distM / s.duration) else "--")
+        }
+        ZoneBar(s.zoneSec)
+        Spacer(Modifier.height(16.dp))
         Box2 {
-            Text("❤ ${Prefs.deviceName(ctx, Kind.HR) ?: "Sin banda"} (${sd.hrStatus}) · 👟 ${Prefs.deviceName(ctx, Kind.RSC) ?: "GPS + pasos del teléfono"} (${sd.rscStatus})", color = Dim, fontSize = 13.sp)
+            Text("+${sum.xp} puntos", color = Zone.GREEN.color(), fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            if (sum.levelUp) Text("¡Subiste a nivel ${sum.level.n}!", color = Zone.YELLOW.color(), fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            ProgressBar(sum.level.progress, Zone.GREEN.color(), 6)
+            Text("Nivel ${sum.level.n}", color = Dim, fontSize = 12.sp)
         }
-        Spacer(Modifier.height(8.dp))
-        Text("Entrenamientos sueltos", color = Dim, fontSize = 13.sp)
-        LazyColumn(Modifier.weight(1f)) {
-            items(Workouts.singles) { x -> WorkoutRow(x, x.id == id) { onSelect(x.id) } }
+        sum.newRecords.forEach { r ->
+            Spacer(Modifier.height(8.dp))
+            Box2 { Text("🏅 Récord personal: ${r.label}", color = Zone.YELLOW.color(), fontWeight = FontWeight.Bold); Text(r.value, color = Color.White, fontSize = 20.sp) }
         }
-        Text(w.name, color = Color.White, fontWeight = FontWeight.SemiBold)
-        WorkoutBar(w)
-        Spacer(Modifier.height(10.dp))
-        Button({ onStart(w.id) }, Modifier.fillMaxWidth().height(64.dp), shape = RoundedCornerShape(14.dp)) {
-            Text("EMPEZAR", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        sum.newBadges.forEach { b ->
+            Spacer(Modifier.height(8.dp))
+            Box2 { Text("🏆 Nuevo logro: ${b.name}", color = Zone.GREEN.color(), fontWeight = FontWeight.Bold); Text(b.desc, color = Dim) }
+        }
+        Spacer(Modifier.height(20.dp))
+        Button(onDone, Modifier.fillMaxWidth().height(56.dp)) { Text("Listo", fontSize = 18.sp) }
+    }
+}
+
+@Composable
+fun AchievementsScreen() {
+    val ctx = LocalContext.current
+    val saved by Run.lastSaved.collectAsState()
+    val all = remember(saved) { Storage.all(ctx) }
+    val lvl = remember(all) { Game.levelInfo(all) }
+    val earned = remember(all) { Game.earned(all) }
+    val recs = remember(all) { Game.records(all) }
+    LazyColumn {
+        item {
+            Title("Logros")
+            Box2 {
+                Text("Nivel ${lvl.n}", color = Zone.GREEN.color(), fontSize = 28.sp, fontWeight = FontWeight.Black)
+                ProgressBar(lvl.progress, Zone.GREEN.color())
+                Text("${lvl.xp} puntos · ${lvl.to - lvl.xp} para el siguiente", color = Dim, fontSize = 13.sp)
+                Spacer(Modifier.height(8.dp))
+                Text("🔥 Racha: ${Game.streakWeeks(all, LocalDate.now())} semanas · mejor ${Game.longestStreak(all)}", color = Color.White)
+                Text("${all.size} entrenamientos · ${"%.1f".format(all.sumOf { it.distM } / 1000)} km", color = Dim, fontSize = 13.sp)
+            }
+            Spacer(Modifier.height(12.dp))
+            Text("Récords personales", color = Color.White, fontWeight = FontWeight.Bold)
+            if (recs.isEmpty()) Text("Aparecerán al correr.", color = Dim)
+            recs.forEach { r -> Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) { Text(r.label, color = Dim, modifier = Modifier.weight(1f)); Text(r.value, color = Color.White, fontWeight = FontWeight.Bold) } }
+            Spacer(Modifier.height(12.dp))
+            Text("Insignias · ${earned.size} de ${Game.badges.size}", color = Color.White, fontWeight = FontWeight.Bold)
+        }
+        items(Game.badges.chunked(2)) { pair ->
+            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                pair.forEach { b ->
+                    val on = b.id in earned
+                    Column(Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(if (on) Color(0xFF1B2A21) else Card).padding(12.dp)) {
+                        Text((if (on) "🏆 " else "🔒 ") + b.name, color = if (on) Color.White else Dim, fontWeight = FontWeight.Bold)
+                        Text(b.desc, color = Dim, fontSize = 12.sp)
+                    }
+                }
+                if (pair.size == 1) Spacer(Modifier.weight(1f))
+            }
         }
     }
 }
@@ -417,7 +550,8 @@ fun HistoryScreen() {
             Box2(Modifier.padding(vertical = 4.dp).clickable { open = s }) {
                 Text(dateFmt.format(Date(s.id)), color = Dim, fontSize = 13.sp)
                 Text(s.workout, color = Color.White, fontWeight = FontWeight.SemiBold)
-                Text("${"%.2f".format(s.distM / 1000)} km · ${fmtTime(s.duration)}" + (if (s.avgHr > 0) " · ${s.avgHr} ppm" else ""), color = Color.White)
+                Text("${"%.2f".format(s.distM / 1000)} km · ${fmtTime(s.duration)}" + (if (s.avgHr > 0) " · ${s.avgHr} ppm" else "") +
+                    (Game.compliance(s)?.let { " · $it % en zona" } ?: ""), color = Color.White)
                 ZoneBar(s.zoneSec)
             }
         }

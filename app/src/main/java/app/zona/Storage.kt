@@ -13,6 +13,8 @@ class Session(
     val zoneSec: IntArray,
     val t: List<Int>, val hr: List<Int>, val spd: List<Double>, val cad: List<Int>, val dist: List<Double>,
     val track: List<Triple<Double, Double, Int>>,
+    /** Segundos dentro de la zona pedida / segundos con zona pedida (cumplimiento). */
+    val inZone: Int = 0, val targetSec: Int = 0,
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("app", "zona"); put("v", 1)
@@ -22,6 +24,7 @@ class Session(
         put("t", JSONArray(t)); put("hr", JSONArray(hr)); put("spd", JSONArray(spd.map { r2(it) }))
         put("cad", JSONArray(cad)); put("dist", JSONArray(dist.map { r2(it) }))
         put("track", JSONArray(track.map { JSONArray(listOf(it.first, it.second, it.third)) }))
+        put("inZone", inZone); put("targetSec", targetSec)
     }
 
     companion object {
@@ -41,6 +44,7 @@ class Session(
                 if (tr == null) emptyList() else List(tr.length()) { i ->
                     tr.getJSONArray(i).let { Triple(it.getDouble(0), it.getDouble(1), it.getInt(2)) }
                 },
+                o.optInt("inZone"), o.optInt("targetSec"),
             )
         }
     }
